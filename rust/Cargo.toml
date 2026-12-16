@@ -1,0 +1,20 @@
+[package]
+name = "faq-rag-mcp"
+version = "0.1.0"
+edition = "2021"
+description = "FAQ RAG MCP tool, Rust port of the Python server"
+license = "MIT"
+
+[[bin]]
+name = "faq-rag-mcp"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rmcp = { version = "3.13", features = ["server", "macros", "schemars", "transport-io"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "io-std"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

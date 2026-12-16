@@ -1,0 +1,10 @@
+.venv/
+target/
+.cache/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.env
+*.pyc
+rust/target/
+rust/.cache/
