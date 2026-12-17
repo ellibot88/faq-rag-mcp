@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "faq-rag": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/rust/faq-rag-mcp.sh",
+      "env": {
+        "FAQ_DIR": "${workspaceFolder}/faqs",
+        "OPENAI_API_KEY": "${env:OPENAI_API_KEY}"
+      }
+    }
+  }
+}

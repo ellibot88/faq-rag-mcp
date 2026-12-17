@@ -128,7 +128,7 @@ Node 22.23.4+ (or current 24/26). The server reads `OPENAI_API_KEY` from `.env`.
 
 An `env` block (for example `"OPENAI_API_KEY": "sk-..."` or `"FAQ_DIR": "/absolute/path/to/faqs"`) still works and overrides `.env`.
 
-Cursor is the same shape under MCP settings: command, args, env. Claude Code: `claude mcp add faq-rag -- /absolute/path/to/.venv/bin/python /absolute/path/to/mcp_server.py`.
+Cursor is the same shape under MCP settings: command, args, env. Claude Code: `claude mcp add faq-rag -- /absolute/path/to/.venv/bin/python /absolute/path/to/mcp_server.py`. The checked-in `.cursor/mcp.json` starts the Rust server instead. See [rust/README.md](rust/README.md).
 
 ## Optional HTTP wrapper
 
