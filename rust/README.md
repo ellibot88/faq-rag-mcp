@@ -26,6 +26,8 @@ npx -y @modelcontextprotocol/inspector --cli \
 
 The binary looks for `faqs/faq_auth.md` in `FAQ_DIR`, then `./faqs`, `../faqs`, a path next to the executable, and finally the `faqs/` directory beside this crate. Set `FAQ_DIR` in the client config so a desktop app does not depend on the working directory.
 
+Cursor and Grok Build load this server from `../.cursor/mcp.json`. The entry is `faq-rag`, stdio, command `${workspaceFolder}/rust/faq-rag-mcp.sh`. That script execs `target/release/faq-rag-mcp`, builds it when the binary is missing or older than `src/` or `Cargo.toml`, and fills any empty variable from `../.env` (an already-set variable wins). `FAQ_DIR` in the config is this repo's `faqs/`. The key is not written into `mcp.json`. The tool is `ask_faq`.
+
 Claude Desktop:
 
 ```json
