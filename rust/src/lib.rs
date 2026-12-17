@@ -770,13 +770,15 @@ mod tests {
         }
     }
 
-    fn repo_faqs() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../faqs")
+    // The original three-file corpus, frozen so these texts stay comparable
+    // with the Python tests. faqs/ itself is content and changes.
+    fn fixture_faqs() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/faqs")
     }
 
     #[test]
-    fn real_faqs_are_four_qa_units() {
-        let chunks = load_chunks(&repo_faqs()).unwrap();
+    fn fixture_faqs_are_four_qa_units() {
+        let chunks = load_chunks(&fixture_faqs()).unwrap();
         assert_eq!(chunks.len(), 4);
         let auth = chunks.iter().find(|c| c.source == "faq_auth.md").unwrap();
         let sso = chunks.iter().find(|c| c.source == "faq_sso.md").unwrap();
@@ -1010,7 +1012,7 @@ mod tests {
     fn embedding_cache_roundtrip() {
         let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let dir = std::env::temp_dir().join(format!("faq-rag-rust-cache-{stamp}"));
-        let chunks = load_chunks(&repo_faqs()).unwrap();
+        let chunks = load_chunks(&fixture_faqs()).unwrap();
         let vectors: Vec<Vec<f32>> = (0..chunks.len())
             .map(|i| {
                 let mut row = vec![0.0; 4];

@@ -12,33 +12,37 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 
+# Same rule as mcp_server.py: .env next to this file, environment wins.
+load_dotenv(Path(__file__).resolve().parent / ".env")
+
 if not os.getenv("OPENAI_API_KEY", "").strip():
-    print("OPENAI_API_KEY is not set", file=sys.stderr)
+    print("OPENAI_API_KEY is not set (environment or .env)", file=sys.stderr)
     raise SystemExit(1)
 
-from rag_core import UpstreamError, ValidationError, ask_faq_core, configure_logging, log
+from rag_core import TOP_K, UpstreamError, ValidationError, ask_faq_core, configure_logging, log
 
 configure_logging()
 
 app = FastAPI(title="FAQ RAG API", version="0.1.0")
 
 
-def parse_ask_body(body: object) -> tuple[str, int]:
+def parse_ask_body(body: object) -> str:
     if not isinstance(body, dict):
         raise ValidationError("Request body must be a JSON object")
     question = body.get("question")
     if not isinstance(question, str) or not question.strip():
         raise ValidationError("question is required")
-    if "top_k" not in body or body["top_k"] is None:
-        top_k = 4
-    else:
-        top_k = body["top_k"]
-        if isinstance(top_k, bool) or not isinstance(top_k, int) or not 1 <= top_k <= 10:
-            raise ValidationError("top_k must be an integer from 1 to 10")
-    return question.strip(), top_k
+    # Retrieval is fixed at the top 4 chunks. Accept an explicit 4 so old
+    # clients keep working; reject anything else instead of ignoring it.
+    top_k = body.get("top_k")
+    if top_k is not None and (isinstance(top_k, bool) or not isinstance(top_k, int) or top_k != TOP_K):
+        raise ValidationError(f"top_k is fixed at {TOP_K}")
+    return question.strip()
 
 
 @app.get("/health")
@@ -53,8 +57,8 @@ async def ask(request: Request) -> dict[str, object]:
     except Exception:
         raise HTTPException(status_code=400, detail="Request body must be JSON") from None
     try:
-        question, top_k = parse_ask_body(payload)
-        result = ask_faq_core(question, top_k=top_k)
+        question = parse_ask_body(payload)
+        result = ask_faq_core(question)
     except ValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except UpstreamError as exc:

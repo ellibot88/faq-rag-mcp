@@ -51,7 +51,7 @@ impl FaqServer {
         })
     }
 
-    #[tool(description = "Answer an employee or IT FAQ question about password reset, SSO, PTO, or equity vesting, using only the company FAQ files. Returns a grounded answer and the filenames it actually used. Call this for those policies. If nothing in the FAQ is relevant, the answer is a refusal and sources is empty.")]
+    #[tool(description = "Answer an employee question about TechFlow's policies and processes, using only the company FAQ files. Covers HR (time off, holidays, leave, payroll, benefits and 401(k), onboarding, offboarding, reviews, compensation, hiring), IT and security (passwords, SSO, MFA, equipment, software and access requests, incidents, AI tools), finance (expenses, travel, corporate cards, purchasing, vendors, budgets, customer billing), legal and conduct (contracts, NDAs, records, privacy, conflicts of interest, gifts, reporting concerns) and the workplace (office, remote work, safety, communication, sales and support escalations). Returns a grounded answer and the filenames it actually used. If the FAQ does not cover the question, the answer is a refusal and sources is empty.")]
     async fn ask_faq(
         &self,
         Parameters(AskParams { question, top_k }): Parameters<AskParams>,
@@ -117,7 +117,7 @@ impl FaqServer {
     }
 }
 
-#[tool_handler(name = "faq-rag", version = "0.1.0", instructions = "This server answers from a small company FAQ. Use ask_faq for password reset, SSO, PTO, and equity questions. It will refuse questions the FAQ does not cover.")]
+#[tool_handler(name = "faq-rag", version = "0.1.0", instructions = "This server answers from TechFlow's company FAQ: about 50 files of HR, IT, finance, legal and workplace processes. Use ask_faq for any question about how things work at TechFlow. It will refuse questions the FAQ does not cover.")]
 impl ServerHandler for FaqServer {}
 
 #[tokio::main]

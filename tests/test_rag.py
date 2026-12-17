@@ -13,6 +13,7 @@ import pytest
 from rag_core import (
     REFUSAL,
     SYSTEM_PROMPT,
+    TOP_K,
     Chunk,
     Index,
     ValidationError,
@@ -27,7 +28,9 @@ from rag_core import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-FAQ_DIR = ROOT / "faqs"
+# The original three-file corpus, frozen so the parser tests have a known
+# input. faqs/ itself is content and changes.
+FAQ_DIR = ROOT / "tests" / "fixtures" / "faqs"
 
 
 def unit(values: list[float]) -> np.ndarray:
@@ -58,7 +61,7 @@ def embed_as(vector: np.ndarray):
     return _embed
 
 
-def test_real_faqs_are_four_qa_units():
+def test_fixture_faqs_are_four_qa_units():
     chunks = load_chunks(FAQ_DIR)
     by_source: dict[str, list[Chunk]] = {}
     for chunk in chunks:
@@ -102,7 +105,7 @@ def test_rank_is_not_alphabetical():
     assert names[1] == "faq_auth.md"
 
 
-def test_password_cites_only_auth_and_drops_weak_chunks():
+def test_one_file_above_the_floor_gives_one_source():
     index = sample_index()
     calls = {"n": 0}
 
@@ -147,8 +150,8 @@ def test_two_topics_cite_sso_before_auth():
     assert "faq_employee.md" not in result["sources"]
 
 
-def test_sources_are_the_files_the_answer_cites():
-    """Both files cleared the cutoff. The answer only used one, so we cite one."""
+def test_second_source_is_added_when_two_files_were_retrieved():
+    """Both files cleared the floor. The answer cited one, so the next file fills the second slot."""
     index = sample_index()
     seen = {}
 
@@ -162,19 +165,18 @@ def test_sources_are_the_files_the_answer_cites():
         embed_query=embed_as(unit([0.8, 1.0, 0.0])),
         generate=generate,
         min_score=0.29,
-        score_gap=0.20,
     )
     assert "faq_auth.md" in seen["context"]
-    assert result["sources"] == ["faq_sso.md"]
+    assert result["sources"] == ["faq_sso.md", "faq_auth.md"]
 
 
-def test_relative_gap_drops_a_weak_neighbor():
-    """auth ~0.91, sso ~0.41. Absolute 0.29 keeps both. Gap 0.20 drops sso."""
+def test_weak_neighbor_above_the_floor_stays_and_invented_citations_drop():
+    """auth ~0.91, sso ~0.41. Both clear 0.29, and there is no relative gap any more."""
     index = sample_index()
 
     def generate(context: str, _question: str) -> str:
         assert "faq_auth.md" in context
-        assert "faq_sso.md" not in context
+        assert "faq_sso.md" in context
         return "Use the reset link. [faq_auth.md] [faq_employee.md]"
 
     result = ask_faq_core(
@@ -183,10 +185,52 @@ def test_relative_gap_drops_a_weak_neighbor():
         embed_query=embed_as(unit([1.0, 0.45, 0.0])),
         generate=generate,
         min_score=0.29,
-        score_gap=0.20,
     )
     # faq_employee.md was cited but never retrieved, so it is not a source.
-    assert result["sources"] == ["faq_auth.md"]
+    assert result["sources"] == ["faq_auth.md", "faq_sso.md"]
+
+
+def test_uncited_answer_still_gets_its_retrieved_sources():
+    index = sample_index()
+    result = ask_faq_core(
+        "password and sso",
+        index=index,
+        embed_query=embed_as(unit([0.8, 1.0, 0.0])),
+        generate=lambda _c, _q: "Contact your admin, then use the reset link.",
+        min_score=0.29,
+    )
+    assert result == {
+        "answer": "Contact your admin, then use the reset link.",
+        "sources": ["faq_sso.md", "faq_auth.md"],
+    }
+
+
+def test_default_retrieval_is_the_top_4_chunks():
+    base = sample_index()
+    extra = (
+        Chunk("faq_extra.md", "a", "Question: A?\nAnswer: A."),
+        Chunk("faq_extra.md", "b", "Question: B?\nAnswer: B."),
+    )
+    index = Index(
+        base.chunks + extra,
+        np.vstack([base.embeddings, unit([1, 1, 0]), unit([0, 1, 1])]),
+        "test-model",
+    )
+    seen = {}
+
+    def generate(context: str, _question: str) -> str:
+        seen["blocks"] = context.count("From faq_")
+        return "Answer. [faq_employee.md] [faq_sso.md]"
+
+    ask_faq_core(
+        "everything",
+        index=index,
+        embed_query=embed_as(unit([1.0, 1.0, 1.0])),
+        generate=generate,
+        min_score=0.0,
+    )
+    assert TOP_K == 4
+    assert seen["blocks"] == 4
 
 
 def test_citation_order_follows_the_answer():
@@ -197,7 +241,6 @@ def test_citation_order_follows_the_answer():
         embed_query=embed_as(unit([0.8, 1.0, 0.0])),
         generate=lambda _c, _q: "Reset first [faq_auth.md], then SSO [faq_sso.md].",
         min_score=0.29,
-        score_gap=0.20,
     )
     assert result["sources"] == ["faq_auth.md", "faq_sso.md"]
 
@@ -210,6 +253,10 @@ def test_prompt_matches_paraphrase_and_quotes_the_policy_sentence():
     assert "Do not reply with only the number the question asked for" in text
     assert "group the text does not mention" in text
     assert text.rstrip().endswith("Cite each file you used, like [faq_auth.md].")
+    two = user_prompt("CTX", "q", ["faq_sso.md", "faq_auth.md"])
+    assert "chunks from 2 files: [faq_sso.md], [faq_auth.md]" in two
+    assert "cite at least 2 of them" in two
+    assert "at least two different files" in SYSTEM_PROMPT
     assert REFUSAL in text
     assert "closest Q&A" in SYSTEM_PROMPT
     assert "quote the sentence that states the policy" in SYSTEM_PROMPT
