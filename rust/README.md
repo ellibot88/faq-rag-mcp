@@ -1,6 +1,6 @@
 # FAQ RAG MCP tool (Rust)
 
-Same tool as the Python server: `ask_faq` over stdio, same input and output, same refusal sentence, same `MIN_SCORE` (0.29) and `SCORE_GAP` (0.20). It reads the Python tree's `faqs/` directory and `OPENAI_API_KEY`.
+Same tool as the Python server: `ask_faq` over stdio, same input (`question` only) and output (`{"answer", "sources"}`), same refusal sentence, the same fixed top 4 chunks above `MIN_SCORE` (0.39), and the same rule of at least two sources when the top 4 span two or more files. The system and user prompts match the Python ones byte for byte. It reads the Python tree's `faqs/` directory and `OPENAI_API_KEY` from its environment; it does not read `.env`.
 
 This is the official Rust SDK, crate `rmcp` (github.com/modelcontextprotocol/rust-sdk), not a hand-rolled JSON-RPC loop.
 
@@ -14,14 +14,15 @@ export OPENAI_API_KEY=sk-...
 cargo run           # stdio server, blocks until a client disconnects
 ```
 
-`cargo test` covers chunking (the four FAQ units match the Python texts), cosine order, both cutoffs, citation-derived sources, "do not call the model" on a refusal, validation, the embedding-cache roundtrip, and the process exiting when `OPENAI_API_KEY` is missing.
+`cargo test` covers chunking (the four FAQ units match the Python texts), cosine order, the fixed top 4, the floor, citation-first sources filled up to two, "do not call the model" on a refusal, validation, the embedding-cache roundtrip, and the process exiting when `OPENAI_API_KEY` is missing.
 
-Inspector, from the repo root, after `cargo build --manifest-path rust/Cargo.toml`:
+Inspector, from the repo root, after `cargo build --manifest-path rust/Cargo.toml`. Inspector starts the server with a minimal environment and does not pass your shell's variables through, so this wraps the binary in `sh -c` that loads the repo's `.env` first; the key stays off the command line:
 
 ```bash
 npx -y @modelcontextprotocol/inspector --cli \
-  "$(pwd)/rust/target/debug/faq-rag-mcp" \
-  --method tools/list
+  sh -c "set -a; . '$(pwd)/.env'; set +a; exec '$(pwd)/rust/target/debug/faq-rag-mcp'" \
+  --method tools/call --tool-name ask_faq \
+  --tool-arg question="How do I reset my password?"
 ```
 
 The binary looks for `faqs/faq_auth.md` in `FAQ_DIR`, then `./faqs`, `../faqs`, a path next to the executable, and finally the `faqs/` directory beside this crate. Set `FAQ_DIR` in the client config so a desktop app does not depend on the working directory.
@@ -49,7 +50,8 @@ Claude Desktop:
 | `rag_core.py` | `src/lib.rs` |
 | `mcp_server.py` | `src/main.rs` |
 | `ask_faq_core` | `select_context` + `openai::generate` |
-| `MIN_SCORE`, `SCORE_GAP`, `EMBED_MODEL`, `LLM_MODEL`, `LLM_REASONING_EFFORT` | same env vars, same citation-derived `sources` |
+| `TOP_K` (4), `MIN_SOURCES` (2), `select_sources` | same constants and the same `select_sources` |
+| `MIN_SCORE`, `EMBED_MODEL`, `LLM_MODEL`, `LLM_REASONING_EFFORT` | same env vars |
 | `.cache/embeddings-*.json` | `rust/.cache/embeddings-*.json` (separate file; the hash differs, the vectors do not have to be shared) |
 | `MCPServer` tool error | `Err(String)` on the tool, which the SDK returns as `isError` with that text |
 | `text-embedding-3-small`, `gpt-6-luna`, `reasoning_effort=none`, no temperature, same user-turn instructions | same request body |

@@ -10,28 +10,23 @@ use tokio::sync::Mutex;
 use tracing_subscriber::EnvFilter;
 
 use faq_rag_mcp::openai::{self, http_client};
-use faq_rag_mcp::{
-    l2_normalize, load_settings, require_api_key, validate_question, validate_top_k, Index,
-};
+use faq_rag_mcp::{l2_normalize, load_settings, require_api_key, validate_question, Index, TOP_K};
 
-fn default_top_k() -> i64 {
-    4
-}
-
+/// No top_k: retrieval is fixed at the top 4 chunks (`TOP_K`), so a client
+/// cannot widen it.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 struct AskParams {
     /// Natural-language question about the company FAQ.
     question: String,
-    /// How many chunks to retrieve before the similarity cutoff. Default 4. Integers 1 through 10.
-    #[serde(default = "default_top_k")]
-    top_k: i64,
 }
 
+/// Exactly the two keys the contract requires, in this order.
 #[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct FaqAnswer {
     /// Grounded answer, or a refusal if the FAQ does not cover the question.
     answer: String,
-    /// FAQ filenames used, most relevant first. Empty when the tool refuses.
+    /// FAQ filenames, cited ones first. At least two when the retrieved chunks came from two or more files. Empty when the tool refuses.
     sources: Vec<String>,
 }
 
@@ -51,14 +46,14 @@ impl FaqServer {
         })
     }
 
-    #[tool(description = "Answer an employee question about TechFlow's policies and processes, using only the company FAQ files. Covers HR (time off, holidays, leave, payroll, benefits and 401(k), onboarding, offboarding, reviews, compensation, hiring), IT and security (passwords, SSO, MFA, equipment, software and access requests, incidents, AI tools), finance (expenses, travel, corporate cards, purchasing, vendors, budgets, customer billing), legal and conduct (contracts, NDAs, records, privacy, conflicts of interest, gifts, reporting concerns) and the workplace (office, remote work, safety, communication, sales and support escalations). Returns a grounded answer and the filenames it actually used. If the FAQ does not cover the question, the answer is a refusal and sources is empty.")]
+    #[tool(description = "Answer an employee question about TechFlow's policies and processes, using only the company FAQ files. Covers HR (time off, holidays, leave, payroll, benefits and 401(k), onboarding, offboarding, reviews, compensation, hiring), IT and security (passwords, SSO, MFA, equipment, software and access requests, incidents, AI tools), finance (expenses, travel, corporate cards, purchasing, vendors, budgets, customer billing), legal and conduct (contracts, NDAs, records, privacy, conflicts of interest, gifts, reporting concerns) and the workplace (office, remote work, safety, communication, sales and support escalations). Retrieves the top 4 FAQ chunks and returns a grounded answer and its source filenames, at least two when those chunks span two or more files. If the FAQ does not cover the question, the answer is a refusal and sources is empty.")]
     async fn ask_faq(
         &self,
-        Parameters(AskParams { question, top_k }): Parameters<AskParams>,
+        Parameters(AskParams { question }): Parameters<AskParams>,
     ) -> Result<Json<FaqAnswer>, String> {
         // Err(String) is a tool error the client can read. A protocol error
         // would hide the message.
-        self.answer(question, Some(top_k)).await.map(|answer| {
+        self.answer(question).await.map(|answer| {
             Json(FaqAnswer {
                 answer: answer.answer,
                 sources: answer.sources,
@@ -66,38 +61,28 @@ impl FaqServer {
         })
     }
 
-    async fn answer(
-        &self,
-        question: String,
-        top_k: Option<i64>,
-    ) -> Result<faq_rag_mcp::Answer, String> {
+    async fn answer(&self, question: String) -> Result<faq_rag_mcp::Answer, String> {
         let question = validate_question(&question)?;
-        let k = validate_top_k(top_k)?;
         let settings = load_settings()?;
         let index = self.index_for(&settings).await?;
         let raw = openai::embed(&self.http, &settings, &[question.clone()]).await?;
         let query = l2_normalize(raw.first().ok_or("Embedding API returned no data")?)?;
-        let Some((context, allowed)) = faq_rag_mcp::select_context(
-            k,
-            &index,
-            &query,
-            settings.min_score,
-            settings.score_gap,
-        )?
+        let Some((context, allowed)) =
+            faq_rag_mcp::select_context(TOP_K, &index, &query, settings.min_score)?
         else {
             return Ok(faq_rag_mcp::Answer {
                 answer: faq_rag_mcp::REFUSAL.to_string(),
                 sources: Vec::new(),
             });
         };
-        let generated = openai::generate(&self.http, &settings, &context, &question).await?;
+        let generated = openai::generate(&self.http, &settings, &context, &question, &allowed).await?;
         if faq_rag_mcp::is_refusal(&generated) {
             return Ok(faq_rag_mcp::Answer {
                 answer: faq_rag_mcp::REFUSAL.to_string(),
                 sources: Vec::new(),
             });
         }
-        let sources = faq_rag_mcp::cited_sources(&generated, &allowed);
+        let sources = faq_rag_mcp::select_sources(&generated, &allowed);
         Ok(faq_rag_mcp::Answer {
             answer: generated,
             sources,

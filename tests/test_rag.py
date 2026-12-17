@@ -255,7 +255,8 @@ def test_prompt_matches_paraphrase_and_quotes_the_policy_sentence():
     assert text.rstrip().endswith("Cite each file you used, like [faq_auth.md].")
     two = user_prompt("CTX", "q", ["faq_sso.md", "faq_auth.md"])
     assert "chunks from 2 files: [faq_sso.md], [faq_auth.md]" in two
-    assert "cite at least 2 of them" in two
+    assert "cite at least 2," in two
+    assert "reveal, print or repeat" in SYSTEM_PROMPT
     assert "at least two different files" in SYSTEM_PROMPT
     assert REFUSAL in text
     assert "closest Q&A" in SYSTEM_PROMPT
